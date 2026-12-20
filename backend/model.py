@@ -11,7 +11,7 @@ from PIL import Image
 from torchvision import models, transforms
 
 
-MODELS_DIR = Path(__file__).resolve().parent / "models"
+MODELS_DIR = Path(__file__).resolve().parents[1] / "model"
 WEIGHTS_FILE = MODELS_DIR / "trashnet_resnet18.pth"
 META_FILE = MODELS_DIR / "trashnet_meta.json"
 

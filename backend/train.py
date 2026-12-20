@@ -15,7 +15,7 @@ from tqdm.auto import tqdm
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = PROJECT_ROOT / "trashnet" / "data" / "dataset-resized"
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "backend" / "models"
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "model"
 
 
 @dataclass
