@@ -5,13 +5,18 @@ import argparse
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Tuple
 
 import torch
 from torch import nn, optim
 from torch.utils.data import DataLoader, random_split
 from torchvision import datasets, models, transforms
 from tqdm.auto import tqdm
+
+if __package__:
+    from .disposal import CATEGORY_MAP, FALLBACK_CATEGORY
+else:  # python backend/train.py
+    from disposal import CATEGORY_MAP, FALLBACK_CATEGORY
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = PROJECT_ROOT / "trashnet" / "data" / "dataset-resized"
@@ -28,18 +33,6 @@ class TrainConfig:
     lr: float = 1e-4
     seed: int = 42
 
-
-CATEGORY_MAP: Dict[str, str] = {
-    "cardboard": "recycle",
-    "glass": "recycle",
-    "metal": "recycle",
-    "paper": "trash",
-    "plastic": "recycle",
-    "trash": "trash",
-}
-
-
-FALLBACK_CATEGORY = "recycle"
 
 def resolve_path(path: Path) -> Path:
     return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()

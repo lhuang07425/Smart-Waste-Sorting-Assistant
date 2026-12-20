@@ -7,7 +7,7 @@ from typing import Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .model import Prediction, WasteClassifier
 
@@ -27,8 +27,8 @@ classifier: Optional[WasteClassifier] = None
 
 CATEGORY_METADATA: Dict[str, Dict[str, str]] = {
     "recycle": {"emoji": "\u267b\ufe0f", "color": "#0ea5e9"},
-    "compost": {"emoji": "\ud83c\udf31", "color": "#22c55e"},
-    "trash": {"emoji": "\ud83d\uddd1\ufe0f", "color": "#6b7280"},
+    "compost": {"emoji": "\U0001F331", "color": "#22c55e"},
+    "trash": {"emoji": "\U0001F5D1\ufe0f", "color": "#6b7280"},
 }
 
 
@@ -46,14 +46,18 @@ async def load_classifier() -> None:
 @app.post("/classify")
 async def classify_image(file: UploadFile = File(...)) -> Dict[str, object]:
     if classifier is None:
-        raise HTTPException(status_code=503, detail="Model is unavailable. Train it with backend/train.py.")
+        raise HTTPException(
+            status_code=503,
+            detail="Model unavailable. Restore model/resnet18_best.pth and restart the API.",
+        )
 
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Empty file uploaded")
 
     try:
-        image = Image.open(BytesIO(content)).convert("RGB")
+        with Image.open(BytesIO(content)) as photo:
+            image = ImageOps.exif_transpose(photo).convert("RGB")
     except UnidentifiedImageError as error:
         raise HTTPException(status_code=400, detail="Unsupported image format") from error
 

@@ -1,19 +1,18 @@
-﻿"""Waste classification model fine-tuned on TrashNet."""
+"""ResNet-18 waste classifier fine-tuned on TrashNet and TACO."""
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 
 import torch
 from PIL import Image
 from torchvision import models, transforms
 
+from .disposal import CATEGORY_MAP, FALLBACK_CATEGORY
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "model"
-WEIGHTS_FILE = MODELS_DIR / "trashnet_resnet18.pth"
-META_FILE = MODELS_DIR / "trashnet_meta.json"
+WEIGHTS_FILE = MODELS_DIR / "resnet18_best.pth"
 
 
 @dataclass
@@ -23,22 +22,18 @@ class Prediction:
 
 
 class WasteClassifier:
-    """Load the fine-tuned TrashNet model and map results to waste categories."""
+    """Load the comparison notebook's ResNet-18 and map predictions to disposal categories."""
 
     def __init__(self, device: str | None = None) -> None:
-        if not WEIGHTS_FILE.exists() or not META_FILE.exists():
+        if not WEIGHTS_FILE.is_file():
             raise FileNotFoundError(
-                "Fine-tuned weights or metadata not found. Run backend/train.py first to train the model."
+                f"Missing {WEIGHTS_FILE}. Run Data and ResNet-18 in model_comparison.ipynb."
             )
 
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-        meta = json.loads(META_FILE.read_text())
-        self.class_names: List[str] = meta["class_names"]
-        self.category_map: Dict[str, str] = {k.lower(): v for k, v in meta["category_map"].items()}
-        self.fallback_category: str = meta.get("fallback_category", "recycle")
-        self.model = self._load_model()
-        self.model.to(self.device)
-        self.model.eval()
+        checkpoint = torch.load(WEIGHTS_FILE, map_location="cpu", weights_only=True)
+        self.class_names: List[str] = checkpoint["classes"]
+        self.model = self._load_model(checkpoint["model_state_dict"]).to(self.device).eval()
         self.preprocess = transforms.Compose([
             transforms.Resize((256, 256)),
             transforms.CenterCrop(224),
@@ -46,14 +41,13 @@ class WasteClassifier:
             transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
         ])
 
-    def _load_model(self) -> torch.nn.Module:
+    def _load_model(self, state_dict: dict[str, torch.Tensor]) -> torch.nn.Module:
         model = models.resnet18(weights=None)
         in_features = model.fc.in_features
         model.fc = torch.nn.Sequential(
             torch.nn.Dropout(p=0.4),
             torch.nn.Linear(in_features, len(self.class_names)),
         )
-        state_dict = torch.load(WEIGHTS_FILE, map_location="cpu")
         model.load_state_dict(state_dict)
         return model
 
@@ -73,9 +67,7 @@ class WasteClassifier:
     def _map_predictions(self, preds: List[Prediction]) -> Tuple[str, str, float]:
         best = preds[0]
         label = best.label.lower()
-        category = self.category_map.get(label)
-        if category is None:
-            category = "trash" if label == "trash" else self.fallback_category
+        category = CATEGORY_MAP.get(label, FALLBACK_CATEGORY)
         reason = f"Model predicted '{best.label}'"
         return category, reason, best.probability
 

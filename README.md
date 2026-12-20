@@ -4,18 +4,20 @@ The Smart Waste Sorting Assistant uses a FastAPI service and a ResNet-18 classif
 
 ## Model comparison
 
-The [comparison notebook](model_comparison.ipynb) evaluates six classifiers on the same 1,251 held-out TrashNet photos and TACO object crops. DINOv3 + kNN achieved the highest accuracy, while ResNet-18 was fastest and finished just 1.04 percentage points behind.
+The [comparison notebook](model_comparison.ipynb) evaluates six classifiers on the same 1,251 held-out examples from TrashNet and TACO.
 
 | Model | How it classifies waste | Test accuracy | Median latency |
 |---|---|---:|---:|
 | ResNet-18 | The notebook fine-tunes the last stage of this pretrained convolutional network and trains a new six-class classifier. | 84.65% | **5.87 ms** |
 | Vision GNN (ViG-Tiny) | ViG-Tiny connects similar image patches in a graph and learns from their relationships. | 82.81% | 32.68 ms |
 | DINOv3 + kNN | The five most similar training images vote on the label, with closer matches receiving more weight. | **85.69%** | 18.28 ms |
-| DINOv3 + Prototype | The model learns from small sets of labeled examples and predicts the class with the nearest average embedding. | 82.73% | 17.79 ms |
+| DINOv3 + Prototype | The classifier averages the projected DINOv3 embeddings of all training examples in each class and assigns each image to the closest average by cosine similarity. | 82.73% | 17.79 ms |
 | DINOv3 + Random Forest | A forest of 300 decision trees predicts the class from frozen DINOv3 features. | 75.22% | 35.72 ms |
 | CLIP ViT-B/32 | CLIP matches each image to text descriptions of the six classes without training on waste examples. | 62.67% | 13.03 ms |
 
-The benchmark measured single-image latency on a system with an NVIDIA GeForce RTX 2080 SUPER. Timing starts after loading, decoding and cropping the image and covers preprocessing through the final prediction.
+**We chose ResNet-18 for the API** because it was fastest (5.87 ms median, 9.27 ms at the 95th percentile) and had the lowest error on object crops from TACO's real-world photos (16.44% versus 19.65% for DINOv3 + kNN). DINOv3 + kNN led overall by 1.04 percentage points thanks to TrashNet's studio photos, where its error rate was 6.36% versus 13.72% for ResNet-18. It classified 37 more TrashNet photos correctly but missed 24 more TACO crops.
+
+The [benchmark](results/test_results.csv) measured single-image latency on a system with an NVIDIA GeForce RTX 2080 SUPER. Timing starts after loading, decoding and cropping the image and covers preprocessing through the final prediction.
 
 ## Setup
 
@@ -38,20 +40,11 @@ Open [model_comparison.ipynb](model_comparison.ipynb) from the project root and 
 
 For Vision GNN and testing, place `vig.py` and `gcn_lib/` from [Huawei's ViG implementation](https://github.com/huawei-noah/Efficient-AI-Backbones/tree/master/vig_pytorch) in `../Efficient-AI-Backbones/vig_pytorch/`. Once all six models are saved in `model/`, run **Testing** to write predictions, timings and summary metrics to `results/`.
 
-### Train the API model
+### API model
 
-The API trainer uses the TrashNet class folders.
+The API loads the weights and class order from `model/resnet18_best.pth`, trained on TrashNet photos and TACO crops. [Disposal rules](backend/disposal.py) map the predicted class to a bin. With this checkpoint in place, you can start the API without downloading datasets or retraining.
 
-```powershell
-python backend/train.py --data-dir dataset/trashnet --epochs 4 --batch-size 32
-```
-
-The trainer saves the API's model files in `model/` by default.
-
-- `trashnet_resnet18.pth` contains the ResNet-18 weights used by the API.
-- `trashnet_meta.json` supplies the class names and disposal categories.
-
-The comparison notebook's `resnet18_best.pth` and `vig_tiny_best.pth` checkpoints include training metadata. Load their weights from the `model_state_dict` key.
+To recreate the checkpoint, run **Data** and **ResNet-18** in the notebook, then restart the API. The standalone `backend/train.py` script trains a separate TrashNet-only baseline.
 
 ### Run the API
 
@@ -63,25 +56,25 @@ CORS is enabled for local development so the static frontend can call the API fr
 
 ## Request format
 
-Send a `multipart/form-data` POST to `/classify` with the file field named `file`:
+Send a `multipart/form-data` POST to `/classify` with the image in the `file` field.
 
 ```powershell
-curl.exe -F "file=@dataset/trashnet/plastic/plastic1.jpg" http://localhost:8000/classify
+curl.exe -F "file=@dataset/trashnet/plastic/plastic81.jpg" http://localhost:8000/classify
 ```
 
-Example response:
+The API returns the disposal category and the three most likely classes. Probabilities below are rounded.
 
 ```json
 {
   "category": "recycle",
-  "emoji": "recycle",
+  "emoji": "♻️",
   "color": "#0ea5e9",
-  "confidence": 0.78,
-  "reason": "Model predicted 'glass', routing to recycle",
+  "confidence": 0.9822,
+  "reason": "Model predicted 'plastic'",
   "predictions": [
-    {"label": "glass", "probability": 0.78},
-    {"label": "plastic", "probability": 0.18},
-    {"label": "metal", "probability": 0.02}
+    {"label": "plastic", "probability": 0.9822},
+    {"label": "glass", "probability": 0.0150},
+    {"label": "trash", "probability": 0.0020}
   ]
 }
 ```
